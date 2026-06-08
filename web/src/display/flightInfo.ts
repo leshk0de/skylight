@@ -1,6 +1,6 @@
 // Pure helpers for the focused-aircraft detail panel. No DOM/canvas.
 import type { Aircraft } from "@shared/aircraft";
-import { greatCircleMiles } from "@shared/geo";
+import { greatCircleMiles } from "@shared/geo.js";
 
 /** ft/min beyond which we treat the plane as climbing/descending. */
 const PHASE_RATE_FPM = 300;
