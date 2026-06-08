@@ -27,6 +27,7 @@ import { AIRPORTS } from "./airports.js";
 import { classifyGlyph, drawAircraftGlyph, GLYPH_SCALE } from "./aircraftGlyph.js";
 import { computeSky, type Sky, type Tle } from "./celestial.js";
 import { ASTERISMS } from "./stars.js";
+import { flightPhase, tripEstimate } from "./flightInfo.js";
 
 /** How far in the past we render, ms. Just over the ~1 Hz fix interval. */
 const RENDER_DELAY_MS = 1150;
@@ -946,9 +947,36 @@ export class Renderer {
       ac.typeName ?? ac.typeCode,
       ac.onGround ? "on ground" : dpAlt != null ? `${dpAlt.toLocaleString("en-US")} ft` : null,
       ac.gs != null ? `${Math.round(ac.gs)} kt` : null,
-      ac.origin && ac.destination && routePlausible(ac, cfg) ? `${ac.origin} → ${ac.destination}` : null,
     ].filter(Boolean);
     ctx.fillText(bits.join("    ·    "), x, y + 26);
+
+    // Extra detail lines (focused plane only), each gated by its toggle.
+    const plausible = !!(ac.origin && ac.destination && routePlausible(ac, cfg));
+    if (plausible) {
+      const lines: string[] = [];
+
+      const phase = cfg.showPhaseTag ? flightPhase(ac) : null;
+      const route = `${ac.origin} → ${ac.destination}`;
+      lines.push(phase ? `${phase} · ${route}` : route);
+
+      if (cfg.showCityCountry) {
+        const fromTxt = locLabel(ac.originName, ac.originCountry, ac.origin);
+        const toTxt = locLabel(ac.destName, ac.destCountry, ac.destination);
+        if (fromTxt || toTxt) lines.push(`from ${fromTxt}   →   to ${toTxt}`);
+      }
+
+      if (cfg.showTripEstimate) {
+        const est = tripEstimate(ac);
+        if (est) lines.push(`trip ${est.label} · ${est.totalMi.toLocaleString("en-US")} mi total`);
+      }
+
+      let yy = y + 26;
+      for (const line of lines) {
+        yy += 22;
+        ctx.fillText(line, x, yy);
+      }
+    }
+
     try {
       ctx.letterSpacing = "0px";
     } catch {
@@ -960,6 +988,13 @@ export class Renderer {
 
 function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+/** "City, Country" with graceful fallback to city, then airport code. */
+function locLabel(city?: string, country?: string, code?: string): string {
+  if (city && country) return `${city}, ${country}`;
+  if (city) return city;
+  return code ?? "";
 }
 
 /** Stable per-aircraft phase offset (0..2π) so props/rotors aren't all in sync. */
