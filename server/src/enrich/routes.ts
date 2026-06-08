@@ -13,6 +13,8 @@ interface RouteInfo {
   destination?: string;
   originName?: string;
   destName?: string;
+  originCountry?: string;
+  destCountry?: string;
   originLat?: number;
   originLon?: number;
   destLat?: number;
@@ -30,6 +32,25 @@ interface CacheEntry<T> {
 interface CacheFile {
   routes: Record<string, CacheEntry<RouteInfo>>;
   aircraft: Record<string, CacheEntry<AircraftInfo>>;
+}
+
+/** Map an adsbdb /callsign response into RouteInfo, or null if no route. */
+export function parseFlightRoute(json: any): RouteInfo | null {
+  const fr = json?.response?.flightroute;
+  if (!fr) return null;
+  return {
+    airline: fr.airline?.name,
+    origin: fr.origin?.iata_code ?? fr.origin?.icao_code,
+    destination: fr.destination?.iata_code ?? fr.destination?.icao_code,
+    originName: fr.origin?.municipality,
+    destName: fr.destination?.municipality,
+    originCountry: fr.origin?.country_name,
+    destCountry: fr.destination?.country_name,
+    originLat: fr.origin?.latitude,
+    originLon: fr.origin?.longitude,
+    destLat: fr.destination?.latitude,
+    destLon: fr.destination?.longitude,
+  };
 }
 
 export class RouteEnricher {
@@ -93,20 +114,7 @@ export class RouteEnricher {
         let data: RouteInfo | null = null;
         if (res.ok) {
           const json: any = await res.json();
-          const fr = json?.response?.flightroute;
-          if (fr) {
-            data = {
-              airline: fr.airline?.name,
-              origin: fr.origin?.iata_code ?? fr.origin?.icao_code,
-              destination: fr.destination?.iata_code ?? fr.destination?.icao_code,
-              originName: fr.origin?.municipality,
-              destName: fr.destination?.municipality,
-              originLat: fr.origin?.latitude,
-              originLon: fr.origin?.longitude,
-              destLat: fr.destination?.latitude,
-              destLon: fr.destination?.longitude,
-            };
-          }
+          data = parseFlightRoute(json);
         }
         this.cache.routes[cs] = { data, at: Date.now() };
         this.dirty = true;
