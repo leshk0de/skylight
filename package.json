@@ -11,12 +11,14 @@
     "dev:web": "pnpm -F web dev",
     "build": "pnpm -F web build",
     "start": "pnpm -F server start",
-    "typecheck": "tsc -p shared/tsconfig.json && pnpm -F server typecheck && pnpm -F web typecheck"
+    "typecheck": "tsc -p shared/tsconfig.json && pnpm -F server typecheck && pnpm -F web typecheck",
+    "test": "vitest run"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
     "playwright": "^1.60.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.8"
   },
   "engines": {
     "node": ">=20"
