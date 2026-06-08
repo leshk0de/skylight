@@ -17,6 +17,7 @@ import {
   deadReckon,
   rangeMeters,
   metersToMiles,
+  greatCircleMiles,
   EMERGENCY_SQUAWKS,
   type Aircraft,
   type Config,
@@ -962,7 +963,7 @@ export class Renderer {
       if (cfg.showCityCountry) {
         const fromTxt = locLabel(ac.originName, ac.originCountry, ac.origin);
         const toTxt = locLabel(ac.destName, ac.destCountry, ac.destination);
-        if (fromTxt || toTxt) lines.push(`from ${fromTxt}   →   to ${toTxt}`);
+        if (fromTxt && toTxt) lines.push(`from ${fromTxt}   →   to ${toTxt}`);
       }
 
       if (cfg.showTripEstimate) {
@@ -1014,16 +1015,6 @@ function bearing(lat1: number, lon1: number, lat2: number, lon2: number): number
   const y = Math.sin(Δλ) * Math.cos(φ2);
   const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
   return (Math.atan2(y, x) / DEG + 360) % 360;
-}
-
-/** Great-circle distance in statute miles. */
-function greatCircleMiles(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const φ1 = lat1 * DEG;
-  const φ2 = lat2 * DEG;
-  const dφ = (lat2 - lat1) * DEG;
-  const dλ = (lon2 - lon1) * DEG;
-  const a = Math.sin(dφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(dλ / 2) ** 2;
-  return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 /** Longitude-based mean solar time at a place (no DST/tz db) as HH:MM. */
