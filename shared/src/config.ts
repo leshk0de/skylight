@@ -108,6 +108,12 @@ export interface Config {
   showDestArc: boolean;
   /** Add destination local time + distance-to-go to labels. */
   showRouteDetail: boolean;
+  /** DEP/ARR tag on the focused-plane detail panel. */
+  showPhaseTag: boolean;
+  /** Origin/destination City, Country on the detail panel. */
+  showCityCountry: boolean;
+  /** Estimated total trip time + miles on the detail panel. */
+  showTripEstimate: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -179,6 +185,9 @@ export const DEFAULT_CONFIG: Config = {
 
   showDestArc: true,
   showRouteDetail: true,
+  showPhaseTag: true,
+  showCityCountry: true,
+  showTripEstimate: true,
 };
 
 /**
