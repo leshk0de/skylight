@@ -1049,8 +1049,8 @@ export class Renderer {
     rightAlign: boolean,
   ): void {
     const rows = items.slice(0, 6);
-    const lineH = 20;
-    const titleY = this.h - 36 - rows.length * lineH;
+    const lineH = 38;
+    const titleY = this.h - 44 - rows.length * lineH;
     this.withLabelRotation(cfg, x, this.h - 36, () => {
       const ctx = this.ctx;
       ctx.save();
@@ -1058,10 +1058,10 @@ export class Renderer {
       ctx.textBaseline = "alphabetic";
       ctx.shadowColor = "rgba(0,0,0,0.9)";
       ctx.shadowBlur = 8;
-      ctx.font = `500 12px ${cfg.fonts.label}`;
+      ctx.font = `500 22px ${cfg.fonts.label}`;
       ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.7);
       ctx.fillText(title, x, titleY);
-      ctx.font = `400 14px ${cfg.fonts.label}`;
+      ctx.font = `400 28px ${cfg.fonts.label}`;
       let y = titleY;
       for (const ac of rows) {
         y += lineH;
