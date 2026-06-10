@@ -43,6 +43,8 @@ export interface Aircraft {
   /** Destination/origin city + coordinates (for ghost arcs + local time). */
   originName?: string;
   destName?: string;
+  originCountry?: string;
+  destCountry?: string;
   originLat?: number;
   originLon?: number;
   destLat?: number;

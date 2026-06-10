@@ -11,15 +11,17 @@ LAUNCH="$HOME/.local/bin/skylight-kiosk.sh"
 mkdir -p "$HOME/.local/bin"
 cat > "$LAUNCH" <<EOF
 #!/usr/bin/env bash
-# Kiosk launcher. NOTE: Chromium's native-Wayland GPU path crashes on the Pi 5
-# (V3D MakeCurrent failures), so we run it through Xwayland (--ozone-platform=x11).
-export DISPLAY=:0
+# Kiosk launcher. On Pi 4 + labwc there is no Xwayland running, so use the
+# native Wayland ozone backend. (The Pi 5 needs --ozone-platform=x11 via
+# Xwayland because its native-Wayland GPU path crashes; the Pi 4 is the
+# opposite — x11 here leaves the projector blank.)
 export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+export WAYLAND_DISPLAY=\${WAYLAND_DISPLAY:-wayland-0}
 # Wait for the tracker server to be up.
 until curl -fsS http://localhost:3000/api/health >/dev/null 2>&1; do sleep 1; done
 command -v unclutter >/dev/null && unclutter -idle 0.1 &
 exec $CHROMIUM \\
-  --kiosk --ozone-platform=x11 --app=$URL \\
+  --kiosk --ozone-platform=wayland --app=$URL \\
   --user-data-dir=\$HOME/.kiosk-profile --no-first-run --password-store=basic \\
   --noerrdialogs --disable-infobars --disable-session-crashed-bubble \\
   --check-for-update-interval=31536000 --start-fullscreen

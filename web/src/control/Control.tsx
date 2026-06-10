@@ -421,6 +421,15 @@ export function Control() {
           <Row label="Local time & distance">
             <Toggle value={cfg.showRouteDetail} onChange={(v) => set({ showRouteDetail: v })} />
           </Row>
+          <Row label="Phase tag" hint="DEP / ARR">
+            <Toggle value={cfg.showPhaseTag} onChange={(v) => set({ showPhaseTag: v })} />
+          </Row>
+          <Row label="City & country">
+            <Toggle value={cfg.showCityCountry} onChange={(v) => set({ showCityCountry: v })} />
+          </Row>
+          <Row label="Trip estimate" hint="est. total time & miles">
+            <Toggle value={cfg.showTripEstimate} onChange={(v) => set({ showTripEstimate: v })} />
+          </Row>
         </Section>
 
         <Section title="Palette">

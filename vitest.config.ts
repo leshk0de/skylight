@@ -6,10 +6,7 @@ export default defineConfig({
     alias: { "@shared": resolve(__dirname, "shared/src") },
   },
   test: {
-    include: [
-      "shared/test/**/*.test.ts",
-      "tracker/test/**/*.test.ts",
-      "server/test/**/*.test.ts",
-    ],
+    include: ["**/*.test.ts"],
+    exclude: ["**/node_modules/**", "**/dist/**"],
   },
 });

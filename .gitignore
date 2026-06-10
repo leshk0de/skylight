@@ -20,6 +20,8 @@ core.*
 .idea/
 .vscode/
 
+# internal planning/design docs — keep out of the repo
+docs/superpowers/
 
 # downloaded vision models (fetched at setup, not committed)
 tracker/models/

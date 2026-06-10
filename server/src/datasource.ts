@@ -104,6 +104,8 @@ interface StickyEnrichment {
   registration?: string;
   originName?: string;
   destName?: string;
+  originCountry?: string;
+  destCountry?: string;
   originLat?: number;
   originLon?: number;
   destLat?: number;
@@ -242,6 +244,8 @@ export class Poller {
       ac.destination = e.route.destination ?? ac.destination;
       ac.originName = e.route.originName ?? ac.originName;
       ac.destName = e.route.destName ?? ac.destName;
+      ac.originCountry = e.route.originCountry ?? ac.originCountry;
+      ac.destCountry = e.route.destCountry ?? ac.destCountry;
       ac.originLat = e.route.originLat ?? ac.originLat;
       ac.originLon = e.route.originLon ?? ac.originLon;
       ac.destLat = e.route.destLat ?? ac.destLat;
@@ -262,6 +266,8 @@ export class Poller {
     ac.registration = ac.registration ?? prev?.registration;
     ac.originName = ac.originName ?? prev?.originName;
     ac.destName = ac.destName ?? prev?.destName;
+    ac.originCountry = ac.originCountry ?? prev?.originCountry;
+    ac.destCountry = ac.destCountry ?? prev?.destCountry;
     ac.originLat = ac.originLat ?? prev?.originLat;
     ac.originLon = ac.originLon ?? prev?.originLon;
     ac.destLat = ac.destLat ?? prev?.destLat;
@@ -274,6 +280,8 @@ export class Poller {
       registration: ac.registration,
       originName: ac.originName,
       destName: ac.destName,
+      originCountry: ac.originCountry,
+      destCountry: ac.destCountry,
       originLat: ac.originLat,
       originLon: ac.originLon,
       destLat: ac.destLat,
