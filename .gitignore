@@ -12,3 +12,6 @@ data/
 .env.local
 .idea/
 .vscode/
+
+# internal planning/design docs — keep out of the repo
+docs/superpowers/
