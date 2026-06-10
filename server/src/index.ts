@@ -5,14 +5,16 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import express from "express";
-import type { DataSource } from "@shared/index.js";
-import { ConfigStore } from "./config-store.js";
+import { DEFAULT_CONFIG, type Config, type DataSource } from "@shared/index.js";
+import { ConfigStore, ConfigValidationError } from "./config-store.js";
 import { RouteEnricher } from "./enrich/routes.js";
 import { Poller } from "./datasource.js";
 import { Hub } from "./hub.js";
 import { TleStore } from "./tle.js";
+import { resolveLocation } from "./geocode.js";
+import { buildHostMatcher, originHostname } from "./allowed-hosts.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = resolve(__dirname, "../data");
@@ -30,10 +32,29 @@ const ROUTE_CACHE_HOURS = Number(process.env.ROUTE_CACHE_HOURS ?? 12);
 // When on radio, also poll the API and merge (keeps landing aircraft alive).
 const SUPPLEMENT_API = (process.env.SUPPLEMENT_API ?? "1") !== "0";
 const API_POLL_MS = Number(process.env.API_POLL_MS ?? 4000);
+// Nominatim asks for a descriptive User-Agent identifying the application.
+const GEOCODE_UA =
+  process.env.GEOCODE_USER_AGENT ??
+  "skylight/0.1 (https://github.com/cpaczek/skylight)";
+const CONFIG_PATH = resolve(DATA_DIR, "config.json");
+const SERVER_DEFAULT_CONFIG: Config = { ...DEFAULT_CONFIG, radioUrl: RADIO_URL };
+
+function hasPersistedRadioUrl(path: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Config>;
+    return typeof raw.radioUrl === "string";
+  } catch {
+    return false;
+  }
+}
 
 async function main(): Promise<void> {
-  const store = new ConfigStore(resolve(DATA_DIR, "config.json"));
+  const configHasRadioUrl = hasPersistedRadioUrl(CONFIG_PATH);
+  const store = new ConfigStore(CONFIG_PATH, SERVER_DEFAULT_CONFIG);
   await store.load();
+  if (!configHasRadioUrl && store.get().radioUrl !== RADIO_URL) {
+    store.patch({ radioUrl: RADIO_URL });
+  }
 
   const enricher = new RouteEnricher(
     resolve(DATA_DIR, "route-cache.json"),
@@ -45,6 +66,29 @@ async function main(): Promise<void> {
   await tleStore.load();
 
   const app = express();
+
+  // DNS-rebinding gate. Untrusted browsers can resolve attacker.com to the
+  // user's loopback / LAN IP and reach this server with the attacker's Host
+  // header still attached; the CORS check is bypassed because the browser
+  // treats the response as same-origin with attacker.com. We reject any
+  // request whose Host header is not in the operator's allowlist before any
+  // body parsing or routing runs.
+  const hostMatcher = buildHostMatcher(process.env);
+  app.use((req, res, next) => {
+    const host = req.headers.host;
+    if (!hostMatcher.test(host)) {
+      res
+        .status(403)
+        .type("text/plain")
+        .send(
+          "Forbidden: Host header not in allowlist. " +
+            "Set ALLOWED_HOSTS to include your hostname.\n",
+        );
+      return;
+    }
+    next();
+  });
+
   app.use(express.json());
 
   const server = createServer(app);
@@ -52,11 +96,17 @@ async function main(): Promise<void> {
     store,
     getSnapshot: () => poller.getSnapshot(),
     getStatus: () => poller.getStatus(),
+    isOriginAllowed: (origin) => {
+      // No Origin header: not a browser (curl/scripts). Allow — the WS
+      // hijack risk is browser-only.
+      if (!origin) return true;
+      const host = originHostname(origin);
+      return host !== null && hostMatcher.test(host);
+    },
   });
 
   const poller = new Poller({
     source: SOURCE,
-    radioUrl: RADIO_URL,
     apiUrlTemplate: API_URL,
     pollMs: POLL_MS,
     supplementApi: SUPPLEMENT_API,
@@ -70,7 +120,16 @@ async function main(): Promise<void> {
   // --- REST API (handy for debugging + non-WS clients) ---
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.get("/api/config", (_req, res) => res.json(store.get()));
-  app.post("/api/config", (req, res) => res.json(store.patch(req.body)));
+  app.post("/api/config", (req, res) => {
+    try {
+      res.json(store.patch(req.body));
+    } catch (err) {
+      if (err instanceof ConfigValidationError) {
+        return res.status(400).json({ error: err.message });
+      }
+      throw err;
+    }
+  });
   app.post("/api/config/reset", (_req, res) => res.json(store.reset()));
   app.get("/api/aircraft", (_req, res) => res.json(poller.getSnapshot()));
   app.get("/api/status", (_req, res) => res.json(poller.getStatus()));
@@ -82,6 +141,20 @@ async function main(): Promise<void> {
     }
     poller.setSource(s);
     res.json(poller.getStatus());
+  });
+  // Resolve a place name / "lat,lon" / airport code to coordinates for the
+  // control panel's location editor. Never invents a fallback: a miss is a 404,
+  // so the caller never silently relocates to 0,0.
+  app.get("/api/geocode", async (req, res) => {
+    const q = String(req.query.q ?? "").trim();
+    if (!q) return res.status(400).json({ error: "missing query parameter q" });
+    try {
+      const hit = await resolveLocation(q, { userAgent: GEOCODE_UA });
+      if (!hit) return res.status(404).json({ error: `no match for "${q}"` });
+      res.json(hit);
+    } catch {
+      res.status(502).json({ error: "geocoding service unavailable" });
+    }
   });
 
   // --- static web (production build) ---
@@ -103,6 +176,7 @@ async function main(): Promise<void> {
     console.log(`[server] listening on http://${HOST}:${PORT}`);
     console.log(`[server] data source: ${SOURCE} (${SOURCE === "radio" ? RADIO_URL : API_URL})`);
     console.log(`[server] control panel: http://<this-host>:${PORT}/control`);
+    console.log(`[server] host allowlist: ${hostMatcher.describe()}`);
   });
 }
 

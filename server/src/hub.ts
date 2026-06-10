@@ -10,12 +10,15 @@ import type {
   Aircraft,
   SourceStatus,
 } from "@shared/index.js";
-import type { ConfigStore } from "./config-store.js";
+import { ConfigValidationError, type ConfigStore } from "./config-store.js";
 
 export interface HubDeps {
   store: ConfigStore;
   getSnapshot: () => { now: number; aircraft: Aircraft[] };
   getStatus: () => SourceStatus;
+  /** Browser Origin check — defends against cross-site WebSocket hijack.
+   *  Receives the raw Origin header value (undefined for non-browser clients). */
+  isOriginAllowed?: (origin: string | undefined) => boolean;
 }
 
 export class Hub {
@@ -23,7 +26,19 @@ export class Hub {
   private clients = new Set<WebSocket>();
 
   constructor(server: Server, private deps: HubDeps) {
-    this.wss = new WebSocketServer({ server, path: "/ws" });
+    const allowOrigin = deps.isOriginAllowed ?? (() => true);
+    this.wss = new WebSocketServer({
+      server,
+      path: "/ws",
+      verifyClient: (info, cb) => {
+        const origin = info.origin || info.req.headers.origin;
+        if (allowOrigin(origin as string | undefined)) {
+          cb(true);
+        } else {
+          cb(false, 403, "Forbidden: Origin not in allowlist");
+        }
+      },
+    });
     this.wss.on("connection", (ws) => this.onConnect(ws));
 
     // Push config changes from any source (REST or another WS client).
@@ -39,12 +54,12 @@ export class Hub {
     this.send(ws, { type: "aircraft", now: snap.now, aircraft: snap.aircraft });
     this.send(ws, { type: "status", status: this.deps.getStatus() });
 
-    ws.on("message", (raw) => this.onMessage(raw.toString()));
+    ws.on("message", (raw) => this.onMessage(ws, raw.toString()));
     ws.on("close", () => this.clients.delete(ws));
     ws.on("error", () => this.clients.delete(ws));
   }
 
-  private onMessage(raw: string): void {
+  private onMessage(ws: WebSocket, raw: string): void {
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
@@ -53,10 +68,10 @@ export class Hub {
     }
     switch (msg.type) {
       case "patchConfig":
-        this.deps.store.patch(msg.patch); // store.subscribe broadcasts
+        this.writeConfig(ws, () => this.deps.store.patch(msg.patch)); // store.subscribe broadcasts
         break;
       case "setConfig":
-        this.deps.store.set(msg.config);
+        this.writeConfig(ws, () => this.deps.store.set(msg.config));
         break;
       case "resetConfig":
         this.deps.store.reset();
@@ -74,6 +89,18 @@ export class Hub {
   }
   broadcastConfig(config: Config): void {
     this.broadcast({ type: "config", config });
+  }
+
+  private writeConfig(ws: WebSocket, write: () => void): void {
+    try {
+      write();
+    } catch (err) {
+      if (err instanceof ConfigValidationError) {
+        this.send(ws, { type: "config", config: this.deps.store.get() });
+        return;
+      }
+      throw err;
+    }
   }
 
   private broadcast(msg: ServerMessage): void {

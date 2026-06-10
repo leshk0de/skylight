@@ -6,6 +6,13 @@ dist/
 server/data/
 data/
 
+# deployment notes with LAN addresses / household-specific details — never commit
+HANDOFF.md
+
+# local scratch
+.cam-explore.mjs
+core.*
+
 # editor / OS
 .DS_Store
 .env
@@ -15,3 +22,9 @@ data/
 
 # internal planning/design docs — keep out of the repo
 docs/superpowers/
+
+# downloaded vision models (fetched at setup, not committed)
+tracker/models/
+
+# local harness state
+.claude/
