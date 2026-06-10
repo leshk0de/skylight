@@ -343,7 +343,7 @@ export class Renderer {
 
     if (cfg.theme === "focus" && !cfg.showDepArrBoards && byNear.length)
       this.drawDetailPanel(cfg, byNear[0]);
-    this.drawDepArrBoards(cfg, visible);
+    this.drawDepArrBoards(cfg);
   }
 
   /**
@@ -781,6 +781,7 @@ export class Renderer {
           : 1;
     this.placedBoxes = [];
     for (let i = 0; i < Math.min(limit, nearestFirst.length); i++) {
+      if (nearestFirst[i].ground) continue; // ground traffic stays a quiet marker, no label
       // Nearest labels brightest; gently dim further ones (but keep readable).
       const prom = 1 - i / Math.max(1, nearestFirst.length);
       this.drawLabel(cfg, nearestFirst[i], 0.7 + 0.3 * prom);
@@ -1018,17 +1019,23 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** Departures (bottom-left) + arrivals (bottom-right) boards of airborne DEP/ARR traffic. */
-  private drawDepArrBoards(cfg: Config, visible: Visible[]): void {
+  /** Departures (bottom-left) + arrivals (bottom-right) of airborne DEP/ARR traffic (all tracks). */
+  private drawDepArrBoards(cfg: Config): void {
     if (!cfg.showDepArrBoards) return;
-    const deps: Visible[] = [];
-    const arrs: Visible[] = [];
-    for (const v of visible) {
-      if (v.ground) continue; // airborne only — taxiing planes are the dim ground markers
-      const phase = flightPhase(v.tr.ac);
-      if (phase === "DEP") deps.push(v);
-      else if (phase === "ARR") arrs.push(v);
+    const deps: Aircraft[] = [];
+    const arrs: Aircraft[] = [];
+    for (const tr of this.tracks.values()) {
+      const ac = tr.ac;
+      if (ac.onGround) continue;
+      const phase = flightPhase(ac);
+      if (phase === "DEP") deps.push(ac);
+      else if (phase === "ARR") arrs.push(ac);
     }
+    // Lowest first — just departed / about to land are the most interesting.
+    const byAlt = (a: Aircraft, b: Aircraft) =>
+      (a.altBaro ?? a.altGeom ?? 0) - (b.altBaro ?? b.altGeom ?? 0);
+    deps.sort(byAlt);
+    arrs.sort(byAlt);
     if (deps.length) this.drawBoard(cfg, "↑ DEPARTURES", deps, "dep", 40, false);
     if (arrs.length) this.drawBoard(cfg, "↓ ARRIVALS", arrs, "arr", this.w - 40, true);
   }
@@ -1036,7 +1043,7 @@ export class Renderer {
   private drawBoard(
     cfg: Config,
     title: string,
-    items: Visible[],
+    items: Aircraft[],
     kind: "dep" | "arr",
     x: number,
     rightAlign: boolean,
@@ -1056,16 +1063,17 @@ export class Renderer {
       ctx.fillText(title, x, titleY);
       ctx.font = `400 14px ${cfg.fonts.label}`;
       let y = titleY;
-      for (const v of rows) {
+      for (const ac of rows) {
         y += lineH;
-        const ac = v.tr.ac;
         const id = ac.flight ?? ac.hex.toUpperCase();
         const place =
           kind === "dep"
             ? (ac.destName ?? ac.destination ?? "—")
             : (ac.originName ?? ac.origin ?? "—");
         const text = kind === "dep" ? `${id}   →  ${place}` : `${id}   ←  ${place}`;
-        ctx.fillStyle = rgba(v.color, 0.95);
+        const alt = ac.altBaro ?? ac.altGeom ?? 0;
+        const color = cfg.altitudeColor ? altRamp(alt) : hexToRgb(cfg.palette.glyph);
+        ctx.fillStyle = rgba(color, 0.95);
         ctx.fillText(text, x, y);
       }
       ctx.restore();
