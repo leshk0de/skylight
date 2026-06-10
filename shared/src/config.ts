@@ -114,6 +114,13 @@ export interface Config {
   showCityCountry: boolean;
   /** Estimated total trip time + miles on the detail panel. */
   showTripEstimate: boolean;
+
+  // --- ground traffic + departures/arrivals ---
+  /** Show grounded aircraft only if they've moved within this many seconds
+   *  (filters out parked planes + idle ground vehicles). Requires hideOnGround=false. */
+  groundActiveSec: number;
+  /** Departures (bottom-left) / arrivals (bottom-right) boards. */
+  showDepArrBoards: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -188,6 +195,8 @@ export const DEFAULT_CONFIG: Config = {
   showPhaseTag: true,
   showCityCountry: true,
   showTripEstimate: true,
+  groundActiveSec: 180,
+  showDepArrBoards: true,
 };
 
 /**

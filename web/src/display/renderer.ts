@@ -33,6 +33,12 @@ import { flightPhase, tripEstimate } from "./flightInfo.js";
 /** How far in the past we render, ms. Just over the ~1 Hz fix interval. */
 const RENDER_DELAY_MS = 1150;
 
+/** Ground traffic: show grounded aircraft only if moving (gs ≥ kt) recently; render small + dim + slate. */
+const GROUND_MOVING_KT = 5;
+const GROUND_GLYPH_SCALE = 0.5;
+const GROUND_ALPHA = 0.5;
+const GROUND_COLOR: [number, number, number] = [128, 142, 168];
+
 interface Sample {
   t: number; // performance.now() at arrival
   m: Meters;
@@ -48,6 +54,8 @@ interface Track {
   hasPos: boolean;
   /** Smoothed appearance alpha (fade in on spawn, out when stale). */
   life: number;
+  /** performance.now() when groundspeed last exceeded GROUND_MOVING_KT. */
+  lastMovingT: number;
 }
 
 type ProjOpts = Parameters<typeof project>[1];
@@ -91,6 +99,8 @@ interface Visible {
   alpha: number;
   color: [number, number, number];
   emergency: boolean;
+  /** On the ground + recently moving (rendered small/dim, no trail). */
+  ground: boolean;
 }
 
 export class Renderer {
@@ -182,12 +192,13 @@ export class Renderer {
         : { east: 0, north: 0 };
       let tr = this.tracks.get(ac.hex);
       if (!tr) {
-        tr = { ac, history: [], firstSeen: now, lastSeen: now, hasPos, life: 0 };
+        tr = { ac, history: [], firstSeen: now, lastSeen: now, hasPos, life: 0, lastMovingT: -Infinity };
         this.tracks.set(ac.hex, tr);
       }
       tr.ac = ac;
       tr.lastSeen = now;
       tr.hasPos = hasPos;
+      if (ac.gs != null && ac.gs >= GROUND_MOVING_KT) tr.lastMovingT = now;
       if (hasPos) {
         const last = tr.history[tr.history.length - 1];
         // Dedup identical fixes (source sometimes repeats a position).
@@ -293,10 +304,29 @@ export class Renderer {
       const edgeFade = clamp01((cfg.radiusMiles - rangeMi) / (cfg.radiusMiles * 0.14));
       const alpha = clamp01(edgeFade) * tr.life * cfg.brightness;
       const alt = tr.ac.altBaro ?? tr.ac.altGeom ?? 0;
-      const color = cfg.altitudeColor ? altRamp(alt) : hexToRgb(cfg.palette.glyph);
       const emergency = cfg.highlightEmergency && !!tr.ac.squawk && EMERGENCY_SQUAWKS.has(tr.ac.squawk);
 
-      visible.push({ tr, m, p, heading, rangeMi, alpha, color, emergency });
+      const onGround = !!tr.ac.onGround;
+      // Parked-plane filter: a grounded aircraft shows only if it has moved recently.
+      if (onGround && now - tr.lastMovingT > cfg.groundActiveSec * 1000) continue;
+
+      const color = onGround
+        ? GROUND_COLOR
+        : cfg.altitudeColor
+          ? altRamp(alt)
+          : hexToRgb(cfg.palette.glyph);
+
+      visible.push({
+        tr,
+        m,
+        p,
+        heading,
+        rangeMi,
+        alpha: onGround ? alpha * GROUND_ALPHA : alpha,
+        color,
+        emergency,
+        ground: onGround,
+      });
     }
 
     // Nearest last so it paints on top.
@@ -311,7 +341,9 @@ export class Renderer {
     const byNear = [...visible].reverse(); // nearest first
     this.drawLabels(cfg, byNear);
 
-    if (cfg.theme === "focus" && byNear.length) this.drawDetailPanel(cfg, byNear[0]);
+    if (cfg.theme === "focus" && !cfg.showDepArrBoards && byNear.length)
+      this.drawDetailPanel(cfg, byNear[0]);
+    this.drawDepArrBoards(cfg, visible);
   }
 
   /**
@@ -681,7 +713,7 @@ export class Renderer {
 
   // --- comet trail ---
   private drawTrail(cfg: Config, proj: ProjOpts, v: Visible, tt: number): void {
-    if (cfg.trailSeconds <= 0) return;
+    if (cfg.trailSeconds <= 0 || v.ground) return;
     const ctx = this.ctx;
     const h = v.tr.history;
     if (h.length < 2) return;
@@ -718,7 +750,7 @@ export class Renderer {
     const ctx = this.ctx;
     const color = v.emergency ? hexToRgb(cfg.palette.warn) : v.color;
     const kind = classifyGlyph(v.tr.ac);
-    const s = cfg.glyphSizePx * GLYPH_SCALE[kind];
+    const s = cfg.glyphSizePx * GLYPH_SCALE[kind] * (v.ground ? GROUND_GLYPH_SCALE : 1);
 
     ctx.save();
     ctx.translate(v.p.x, v.p.y);
@@ -984,6 +1016,60 @@ export class Renderer {
       /* noop */
     }
     ctx.restore();
+  }
+
+  /** Departures (bottom-left) + arrivals (bottom-right) boards of airborne DEP/ARR traffic. */
+  private drawDepArrBoards(cfg: Config, visible: Visible[]): void {
+    if (!cfg.showDepArrBoards) return;
+    const deps: Visible[] = [];
+    const arrs: Visible[] = [];
+    for (const v of visible) {
+      if (v.ground) continue; // airborne only — taxiing planes are the dim ground markers
+      const phase = flightPhase(v.tr.ac);
+      if (phase === "DEP") deps.push(v);
+      else if (phase === "ARR") arrs.push(v);
+    }
+    if (deps.length) this.drawBoard(cfg, "↑ DEPARTURES", deps, "dep", 40, false);
+    if (arrs.length) this.drawBoard(cfg, "↓ ARRIVALS", arrs, "arr", this.w - 40, true);
+  }
+
+  private drawBoard(
+    cfg: Config,
+    title: string,
+    items: Visible[],
+    kind: "dep" | "arr",
+    x: number,
+    rightAlign: boolean,
+  ): void {
+    const rows = items.slice(0, 6);
+    const lineH = 20;
+    const titleY = this.h - 36 - rows.length * lineH;
+    this.withLabelRotation(cfg, x, this.h - 36, () => {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.textAlign = rightAlign ? "right" : "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.shadowColor = "rgba(0,0,0,0.9)";
+      ctx.shadowBlur = 8;
+      ctx.font = `500 12px ${cfg.fonts.label}`;
+      ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.7);
+      ctx.fillText(title, x, titleY);
+      ctx.font = `400 14px ${cfg.fonts.label}`;
+      let y = titleY;
+      for (const v of rows) {
+        y += lineH;
+        const ac = v.tr.ac;
+        const id = ac.flight ?? ac.hex.toUpperCase();
+        const place =
+          kind === "dep"
+            ? (ac.destName ?? ac.destination ?? "—")
+            : (ac.originName ?? ac.origin ?? "—");
+        const text = kind === "dep" ? `${id}   →  ${place}` : `${id}   ←  ${place}`;
+        ctx.fillStyle = rgba(v.color, 0.95);
+        ctx.fillText(text, x, y);
+      }
+      ctx.restore();
+    });
   }
 }
 
