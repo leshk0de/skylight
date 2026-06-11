@@ -125,6 +125,11 @@ export interface Config {
   boardWindowSec: number;
   /** Horizontal center of the map circle, as a fraction of screen width (left-shift). */
   mapCenterXFrac: number;
+
+  // --- live status (pushed in by side services, not user-tunable) ---
+  /** Currently-playing ATC feed name (e.g. "SFO Tower"), posted by atc_radio.py
+   *  on the display Pi. Shown bottom-left. Empty = nothing playing / hide. */
+  atcFeed: string;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -203,6 +208,7 @@ export const DEFAULT_CONFIG: Config = {
   showMovementsBoard: true,
   boardWindowSec: 3600,
   mapCenterXFrac: 0.32,
+  atcFeed: "",
 };
 
 /**

@@ -391,6 +391,7 @@ export class Renderer {
     if (cfg.theme === "focus" && !cfg.showMovementsBoard && byNear.length)
       this.drawDetailPanel(cfg, byNear[0]);
     this.drawMovementsBoard(cfg, frameDt);
+    this.drawAtcFeed(cfg);
   }
 
   /**
@@ -1081,7 +1082,48 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** Departures (bottom-left) + arrivals (bottom-right) of airborne DEP/ARR traffic (all tracks). */
+  /** Currently-playing ATC feed (pushed in via cfg.atcFeed by atc_radio.py), bottom-left. */
+  private drawAtcFeed(cfg: Config): void {
+    const feed = cfg.atcFeed?.trim();
+    if (!feed) return;
+    const ctx = this.ctx;
+    const x = 40;
+    const y = this.h - 26;
+    const accent: [number, number, number] = [130, 200, 255]; // cool, matches arrivals
+    this.withLabelRotation(cfg, x, y, () => {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.9)";
+      ctx.shadowBlur = 8;
+      // tiny speaker glyph + a sound-wave arc
+      ctx.fillStyle = rgba(accent, 0.9);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 9);
+      ctx.lineTo(x + 5, y - 9);
+      ctx.lineTo(x + 10, y - 14);
+      ctx.lineTo(x + 10, y - 1);
+      ctx.lineTo(x + 5, y - 6);
+      ctx.lineTo(x, y - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = rgba(accent, 0.7);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(x + 11, y - 7.5, 4.5, -Math.PI / 3, Math.PI / 3);
+      ctx.stroke();
+      // "ATC" tag (dim) + feed name (bright)
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = `500 12px ${cfg.fonts.label}`;
+      ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.5);
+      ctx.fillText("ATC", x + 22, y - 1);
+      const tw = ctx.measureText("ATC").width;
+      ctx.font = `400 18px ${cfg.fonts.label}`;
+      ctx.fillStyle = rgba(accent, 0.92);
+      ctx.fillText(feed, x + 22 + tw + 8, y);
+      ctx.restore();
+    });
+  }
+
   /** Live SFO arrivals/departures board on the right, time-sorted, sliding as entries expire. */
   private drawMovementsBoard(cfg: Config, frameDt: number): void {
     if (!cfg.showMovementsBoard) {
