@@ -1117,7 +1117,7 @@ export class Renderer {
       ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.5);
       ctx.fillText("ATC", x + 22, y - 1);
       const tw = ctx.measureText("ATC").width;
-      ctx.font = `400 18px ${cfg.fonts.label}`;
+      ctx.font = `400 22px ${cfg.fonts.label}`; // match the movements board rows
       ctx.fillStyle = rgba(accent, 0.92);
       ctx.fillText(feed, x + 22 + tw + 8, y);
       ctx.restore();
