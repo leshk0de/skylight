@@ -115,12 +115,16 @@ export interface Config {
   /** Estimated total trip time + miles on the detail panel. */
   showTripEstimate: boolean;
 
-  // --- ground traffic + departures/arrivals ---
+  // --- ground traffic + movements board ---
   /** Show grounded aircraft only if they've moved within this many seconds
    *  (filters out parked planes + idle ground vehicles). Requires hideOnGround=false. */
   groundActiveSec: number;
-  /** Departures (bottom-left) / arrivals (bottom-right) boards. */
-  showDepArrBoards: boolean;
+  /** Live SFO arrivals/departures board on the right side. */
+  showMovementsBoard: boolean;
+  /** Keep a movement on the board this long after it's detected (seconds). */
+  boardWindowSec: number;
+  /** Horizontal center of the map circle, as a fraction of screen width (left-shift). */
+  mapCenterXFrac: number;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -196,7 +200,9 @@ export const DEFAULT_CONFIG: Config = {
   showCityCountry: true,
   showTripEstimate: true,
   groundActiveSec: 180,
-  showDepArrBoards: true,
+  showMovementsBoard: true,
+  boardWindowSec: 3600,
+  mapCenterXFrac: 0.32,
 };
 
 /**

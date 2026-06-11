@@ -54,6 +54,9 @@ export interface ProjectOpts {
   pxPerM: number;
   screenW: number;
   screenH: number;
+  /** Screen pixel of the field center (defaults to screen middle). */
+  centerX?: number;
+  centerY?: number;
 }
 
 /** Local meters -> screen pixels with rotation + mirror, screen-Y inverted. */
@@ -66,8 +69,8 @@ export function project(m: Meters, o: ProjectOpts): Point {
   if (o.mirrorX) x = -x;
   if (o.mirrorY) y = -y;
   return {
-    x: o.screenW / 2 + x * o.pxPerM,
-    y: o.screenH / 2 - y * o.pxPerM, // screen Y grows downward
+    x: (o.centerX ?? o.screenW / 2) + x * o.pxPerM,
+    y: (o.centerY ?? o.screenH / 2) - y * o.pxPerM, // screen Y grows downward
   };
 }
 

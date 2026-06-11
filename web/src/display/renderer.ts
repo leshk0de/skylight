@@ -13,7 +13,6 @@
 import {
   llToMeters,
   project,
-  pxPerMeter,
   deadReckon,
   rangeMeters,
   metersToMiles,
@@ -29,6 +28,7 @@ import { classifyGlyph, drawAircraftGlyph, GLYPH_SCALE } from "./aircraftGlyph.j
 import { computeSky, type Sky, type Tle } from "./celestial.js";
 import { ASTERISMS } from "./stars.js";
 import { flightPhase, tripEstimate } from "./flightInfo.js";
+import { movementKind, activeMovements, type Movement } from "./movements.js";
 
 /** How far in the past we render, ms. Just over the ~1 Hz fix interval. */
 const RENDER_DELAY_MS = 1150;
@@ -106,6 +106,8 @@ interface Visible {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private tracks = new Map<string, Track>();
+  /** SFO arrivals/departures for the right-side board, keyed by `${hex}:${kind}`. */
+  private movements = new Map<string, Movement>();
   private raf = 0;
   private dpr = 1;
   private w = 0;
@@ -205,7 +207,36 @@ export class Renderer {
         if (!last || last.m.east !== m.east || last.m.north !== m.north) {
           tr.history.push({ t: now, m, track: ac.track, gs: ac.gs });
         }
+        // SFO arrivals/departures board.
+        const kind = movementKind(ac, metersToMiles(rangeMeters(m)));
+        if (kind) this.recordMovement(ac, kind, now);
       }
+    }
+    // Expire board entries past the window.
+    const windowMs = cfg.boardWindowSec * 1000;
+    for (const [k, mv] of this.movements) if (now - mv.t > windowMs) this.movements.delete(k);
+  }
+
+  private recordMovement(ac: Aircraft, kind: "dep" | "arr", now: number): void {
+    const key = `${ac.hex}:${kind}`;
+    const place =
+      kind === "dep" ? (ac.destName ?? ac.destination ?? "—") : (ac.originName ?? ac.origin ?? "—");
+    const type = ac.typeName ?? ac.typeCode ?? "";
+    const ex = this.movements.get(key);
+    if (ex) {
+      ex.liveSeen = now;
+      if (place !== "—") ex.place = place;
+      if (type) ex.type = type;
+    } else {
+      this.movements.set(key, {
+        hex: ac.hex,
+        kind,
+        id: ac.flight ?? ac.hex.toUpperCase(),
+        place,
+        type,
+        t: now,
+        liveSeen: now,
+      });
     }
   }
 
@@ -260,7 +291,13 @@ export class Renderer {
     ctx.fillStyle = cfg.palette.bg;
     ctx.fillRect(0, 0, this.w, this.h);
 
-    const pxPerM = pxPerMeter(this.w, this.h, cfg.radiusMiles);
+    // With the movements board on, shift the map circle left; otherwise center it.
+    const frac = cfg.showMovementsBoard ? cfg.mapCenterXFrac : 0.5;
+    const centerX = frac * this.w;
+    const centerY = this.h / 2;
+    // Fit the circle into the left region (centerX) and height, with ~10% padding.
+    const fitR = Math.min(centerX, this.h / 2) * 0.9;
+    const pxPerM = fitR / (cfg.radiusMiles * 1609.34);
     const proj: ProjOpts = {
       rotationDeg: cfg.rotationDeg,
       mirrorX: cfg.mirrorX,
@@ -268,6 +305,8 @@ export class Renderer {
       pxPerM,
       screenW: this.w,
       screenH: this.h,
+      centerX,
+      centerY,
     };
 
     this.updateSky(cfg, now);
@@ -341,9 +380,9 @@ export class Renderer {
     const byNear = [...visible].reverse(); // nearest first
     this.drawLabels(cfg, byNear);
 
-    if (cfg.theme === "focus" && !cfg.showDepArrBoards && byNear.length)
+    if (cfg.theme === "focus" && !cfg.showMovementsBoard && byNear.length)
       this.drawDetailPanel(cfg, byNear[0]);
-    this.drawDepArrBoards(cfg);
+    this.drawMovementsBoard(cfg);
   }
 
   /**
@@ -1020,61 +1059,44 @@ export class Renderer {
   }
 
   /** Departures (bottom-left) + arrivals (bottom-right) of airborne DEP/ARR traffic (all tracks). */
-  private drawDepArrBoards(cfg: Config): void {
-    if (!cfg.showDepArrBoards) return;
-    const deps: Aircraft[] = [];
-    const arrs: Aircraft[] = [];
-    for (const tr of this.tracks.values()) {
-      const ac = tr.ac;
-      if (ac.onGround) continue;
-      const phase = flightPhase(ac);
-      if (phase === "DEP") deps.push(ac);
-      else if (phase === "ARR") arrs.push(ac);
-    }
-    // Lowest first — just departed / about to land are the most interesting.
-    const byAlt = (a: Aircraft, b: Aircraft) =>
-      (a.altBaro ?? a.altGeom ?? 0) - (b.altBaro ?? b.altGeom ?? 0);
-    deps.sort(byAlt);
-    arrs.sort(byAlt);
-    if (deps.length) this.drawBoard(cfg, "↑ DEPARTURES", deps, "dep", 40, false);
-    if (arrs.length) this.drawBoard(cfg, "↓ ARRIVALS", arrs, "arr", this.w - 40, true);
-  }
-
-  private drawBoard(
-    cfg: Config,
-    title: string,
-    items: Aircraft[],
-    kind: "dep" | "arr",
-    x: number,
-    rightAlign: boolean,
-  ): void {
-    const rows = items.slice(0, 6);
-    const lineH = 38;
-    const titleY = this.h - 44 - rows.length * lineH;
-    this.withLabelRotation(cfg, x, this.h - 36, () => {
-      const ctx = this.ctx;
+  /** Live SFO arrivals/departures board on the right, time-sorted, sliding as entries expire. */
+  private drawMovementsBoard(cfg: Config): void {
+    if (!cfg.showMovementsBoard) return;
+    const now = performance.now();
+    const rows = activeMovements(this.movements.values(), now, cfg.boardWindowSec * 1000).slice(0, 9);
+    if (!rows.length) return;
+    const ctx = this.ctx;
+    const x = Math.round(this.w * 0.64);
+    const top = Math.round(this.h * 0.14);
+    const rowH = 50;
+    this.withLabelRotation(cfg, x, top, () => {
       ctx.save();
-      ctx.textAlign = rightAlign ? "right" : "left";
+      ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
       ctx.shadowColor = "rgba(0,0,0,0.9)";
       ctx.shadowBlur = 8;
-      ctx.font = `500 22px ${cfg.fonts.label}`;
-      ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.7);
-      ctx.fillText(title, x, titleY);
-      ctx.font = `400 28px ${cfg.fonts.label}`;
-      let y = titleY;
-      for (const ac of rows) {
-        y += lineH;
-        const id = ac.flight ?? ac.hex.toUpperCase();
-        const place =
-          kind === "dep"
-            ? (ac.destName ?? ac.destination ?? "—")
-            : (ac.originName ?? ac.origin ?? "—");
-        const text = kind === "dep" ? `${id}   →  ${place}` : `${id}   ←  ${place}`;
-        const alt = ac.altBaro ?? ac.altGeom ?? 0;
-        const color = cfg.altitudeColor ? altRamp(alt) : hexToRgb(cfg.palette.glyph);
-        ctx.fillStyle = rgba(color, 0.95);
-        ctx.fillText(text, x, y);
+      ctx.font = `500 16px ${cfg.fonts.label}`;
+      ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.55);
+      ctx.fillText("SFO MOVEMENTS", x, top);
+      let y = top;
+      for (const m of rows) {
+        y += rowH;
+        const mins = Math.floor((now - m.t) / 60000);
+        const ago = mins <= 0 ? "now" : `−${mins}m`;
+        const icon = m.kind === "dep" ? "▲" : "▼"; // ▲ taking off · ▼ landing
+        const arrow = m.kind === "dep" ? "→" : "←";
+        const live = now - m.liveSeen < 8000; // still tracked
+        const age = (now - m.t) / (cfg.boardWindowSec * 1000);
+        const base: [number, number, number] = m.kind === "dep" ? [255, 184, 120] : [130, 200, 255];
+        const a = (live ? 1 : 0.85) * (1 - 0.55 * age);
+        ctx.font = `400 24px ${cfg.fonts.label}`;
+        ctx.fillStyle = rgba(base, a);
+        ctx.fillText(`${icon} ${m.id}   ${arrow} ${m.place}   ${ago}`, x, y);
+        if (m.type) {
+          ctx.font = `400 16px ${cfg.fonts.label}`;
+          ctx.fillStyle = rgba(base, a * 0.6);
+          ctx.fillText(m.type, x + 22, y + 19);
+        }
       }
       ctx.restore();
     });
