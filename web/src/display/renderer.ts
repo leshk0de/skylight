@@ -38,8 +38,9 @@ const GROUND_MOVING_KT = 5;
 const GROUND_GLYPH_SCALE = 0.5;
 const GROUND_ALPHA = 0.5;
 const GROUND_COLOR: [number, number, number] = [128, 142, 168];
-/** A grounded plane taxiing out from home (about to take off): full size, warm, ringed. */
+/** A grounded plane taxiing out from home (about to take off): warm + ringed, 30% smaller than airborne. */
 const DEPARTING_COLOR: [number, number, number] = [255, 184, 120];
+const DEPARTING_GLYPH_SCALE = 0.7;
 
 interface Sample {
   t: number; // performance.now() at arrival
@@ -796,9 +797,10 @@ export class Renderer {
     const ctx = this.ctx;
     const color = v.emergency ? hexToRgb(cfg.palette.warn) : v.color;
     const kind = classifyGlyph(v.tr.ac);
-    // Departing taxi planes draw full-size (not shrunk like idle ground traffic).
-    const s =
-      cfg.glyphSizePx * GLYPH_SCALE[kind] * (v.ground && !v.departing ? GROUND_GLYPH_SCALE : 1);
+    // Taxiing-out departures: 30% smaller than airborne; idle ground traffic smaller
+    // still; airborne (incl. just-departed, departing=false) full size.
+    const scale = v.departing ? DEPARTING_GLYPH_SCALE : v.ground ? GROUND_GLYPH_SCALE : 1;
+    const s = cfg.glyphSizePx * GLYPH_SCALE[kind] * scale;
 
     ctx.save();
     ctx.translate(v.p.x, v.p.y);
