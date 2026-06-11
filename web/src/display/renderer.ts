@@ -1177,10 +1177,12 @@ export class Renderer {
         const ago = mins <= 0 ? "now" : `−${mins}m`;
         const icon = m.kind === "arr" ? "▼" : m.pending ? "△" : "▲"; // △ taxiing out · ▲ airborne · ▼ landing
         const arrow = m.kind === "dep" ? "→" : "←";
-        const fresh = now - m.liveSeen < 8000; // still tracked
+        const fresh = now - m.liveSeen < 8000; // still tracked = taking off / landing right now
         const age = (now - m.t) / (cfg.boardWindowSec * 1000);
         const base: [number, number, number] = m.kind === "dep" ? [255, 184, 120] : [130, 200, 255];
-        const a = anim.a * (fresh ? 1 : 0.85) * (1 - 0.55 * age);
+        // Slow, gentle flash for in-progress flights; settled history stays steady.
+        const flash = fresh ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(this.frameT * 2.2)) : 0.85;
+        const a = anim.a * (1 - 0.55 * age) * flash;
         const tail = m.type ? ` · ${m.type}` : "";
         ctx.font = `400 22px ${cfg.fonts.label}`;
         ctx.fillStyle = rgba(base, a);
