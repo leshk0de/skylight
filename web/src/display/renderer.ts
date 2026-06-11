@@ -291,13 +291,8 @@ export class Renderer {
     ctx.fillStyle = cfg.palette.bg;
     ctx.fillRect(0, 0, this.w, this.h);
 
-    // With the movements board on, shift the map circle left; otherwise center it.
-    const frac = cfg.showMovementsBoard ? cfg.mapCenterXFrac : 0.5;
-    const centerX = frac * this.w;
-    const centerY = this.h / 2;
-    // Fit the circle into the left region (centerX) and height, with ~10% padding.
-    const fitR = Math.min(centerX, this.h / 2) * 0.9;
-    const pxPerM = fitR / (cfg.radiusMiles * 1609.34);
+    // Full-size centered map; the movements board floats on top of the right side.
+    const pxPerM = (Math.min(this.w, this.h) / 2) / (cfg.radiusMiles * 1609.34);
     const proj: ProjOpts = {
       rotationDeg: cfg.rotationDeg,
       mirrorX: cfg.mirrorX,
@@ -305,8 +300,6 @@ export class Renderer {
       pxPerM,
       screenW: this.w,
       screenH: this.h,
-      centerX,
-      centerY,
     };
 
     this.updateSky(cfg, now);
