@@ -23,11 +23,20 @@ describe("movementKind", () => {
   it("null when climbing far away with unrelated route", () => {
     expect(movementKind({ ...base, origin: "LAX", baroRate: 1500, altBaro: 4000 }, 40)).toBeNull();
   });
+  it("about-to-take-off: on ground at SFO, origin SFO, taxiing", () => {
+    expect(movementKind({ ...base, origin: "SFO", onGround: true, gs: 12 }, 1)).toBe("dep");
+  });
+  it("null for a parked plane (on ground, not moving)", () => {
+    expect(movementKind({ ...base, origin: "SFO", onGround: true, gs: 0 }, 1)).toBeNull();
+  });
+  it("a landed arrival taxiing in (dest SFO) is not a new departure", () => {
+    expect(movementKind({ ...base, destination: "SFO", onGround: true, gs: 12 }, 1)).toBeNull();
+  });
 });
 
 describe("activeMovements", () => {
   const mk = (hex: string, kind: "dep" | "arr", t: number): Movement => ({
-    hex, kind, id: hex, place: "X", type: "", t, liveSeen: t,
+    hex, kind, id: hex, place: "X", type: "", pending: false, t, liveSeen: t,
   });
   it("keeps within window and sorts most-recent first", () => {
     const now = 1_000_000;

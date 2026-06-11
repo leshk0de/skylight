@@ -219,12 +219,12 @@ export class Renderer {
 
   private recordMovement(ac: Aircraft, kind: "dep" | "arr", now: number): void {
     const key = `${ac.hex}:${kind}`;
-    const place =
-      kind === "dep" ? (ac.destName ?? ac.destination ?? "—") : (ac.originName ?? ac.origin ?? "—");
+    const place = (kind === "dep" ? ac.destination : ac.origin) ?? "—"; // airport code (LAX)
     const type = ac.typeName ?? ac.typeCode ?? "";
     const ex = this.movements.get(key);
     if (ex) {
       ex.liveSeen = now;
+      ex.pending = !!ac.onGround; // flips false once it's airborne
       if (place !== "—") ex.place = place;
       if (type) ex.type = type;
     } else {
@@ -234,6 +234,7 @@ export class Renderer {
         id: ac.flight ?? ac.hex.toUpperCase(),
         place,
         type,
+        pending: !!ac.onGround,
         t: now,
         liveSeen: now,
       });
@@ -1056,12 +1057,12 @@ export class Renderer {
   private drawMovementsBoard(cfg: Config): void {
     if (!cfg.showMovementsBoard) return;
     const now = performance.now();
-    const rows = activeMovements(this.movements.values(), now, cfg.boardWindowSec * 1000).slice(0, 9);
+    const rows = activeMovements(this.movements.values(), now, cfg.boardWindowSec * 1000).slice(0, 12);
     if (!rows.length) return;
     const ctx = this.ctx;
     const x = Math.round(this.w * 0.64);
     const top = Math.round(this.h * 0.14);
-    const rowH = 50;
+    const rowH = 34;
     this.withLabelRotation(cfg, x, top, () => {
       ctx.save();
       ctx.textAlign = "left";
@@ -1076,20 +1077,16 @@ export class Renderer {
         y += rowH;
         const mins = Math.floor((now - m.t) / 60000);
         const ago = mins <= 0 ? "now" : `−${mins}m`;
-        const icon = m.kind === "dep" ? "▲" : "▼"; // ▲ taking off · ▼ landing
+        const icon = m.kind === "arr" ? "▼" : m.pending ? "△" : "▲"; // △ taxiing out · ▲ airborne · ▼ landing
         const arrow = m.kind === "dep" ? "→" : "←";
         const live = now - m.liveSeen < 8000; // still tracked
         const age = (now - m.t) / (cfg.boardWindowSec * 1000);
         const base: [number, number, number] = m.kind === "dep" ? [255, 184, 120] : [130, 200, 255];
         const a = (live ? 1 : 0.85) * (1 - 0.55 * age);
-        ctx.font = `400 24px ${cfg.fonts.label}`;
+        const tail = m.type ? ` · ${m.type}` : "";
+        ctx.font = `400 22px ${cfg.fonts.label}`;
         ctx.fillStyle = rgba(base, a);
-        ctx.fillText(`${icon} ${m.id}   ${arrow} ${m.place}   ${ago}`, x, y);
-        if (m.type) {
-          ctx.font = `400 16px ${cfg.fonts.label}`;
-          ctx.fillStyle = rgba(base, a * 0.6);
-          ctx.fillText(m.type, x + 22, y + 19);
-        }
+        ctx.fillText(`${icon} ${m.id}  ${arrow} ${m.place}${tail}   ${ago}`, x, y);
       }
       ctx.restore();
     });
