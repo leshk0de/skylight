@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import logging.handlers
 import os
 import random
 import re
@@ -34,6 +35,26 @@ except ImportError:                       # discovery falls back to known mounts
     BeautifulSoup = None
 
 LOG = logging.getLogger("atc")
+
+# --- rotating button/remote log ------------------------------------------------
+# Every CEC key event (and feed switch) is logged here so remote behaviour can be
+# inspected after the fact (the systemd user journal isn't persisted on this Pi).
+BUTTON_LOG_PATH = os.path.expanduser(os.environ.get("ATC_BUTTON_LOG", "~/atc/buttons.log"))
+BTN = logging.getLogger("atc.buttons")
+
+
+def _init_button_log() -> None:
+    BTN.setLevel(logging.INFO)
+    BTN.propagate = False
+    try:
+        os.makedirs(os.path.dirname(BUTTON_LOG_PATH), exist_ok=True)
+        h = logging.handlers.RotatingFileHandler(
+            BUTTON_LOG_PATH, maxBytes=256 * 1024, backupCount=5)
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        BTN.addHandler(h)
+    except OSError as e:                       # fall back to main log if unwritable
+        LOG.warning("button log unavailable (%s); using main log", e)
+        BTN.addHandler(logging.StreamHandler())
 
 # --- look like a real Chrome user (LiveATC 403s default agents) ---------------
 CHROME = "137.0.0.0"
@@ -324,27 +345,37 @@ class CecController:
     def _step(self, delta: int) -> None:
         now = time.monotonic()
         if now - self._last < self.debounce_s:        # ignore key-repeat bursts
+            BTN.info("%s ignored (debounce %.2fs)", "RIGHT" if delta > 0 else "LEFT",
+                     self.debounce_s)
             return
         self._last = now
         self.idx = (self.idx + delta) % len(self.feeds)
-        self.on_select(self.feeds[self.idx])
+        feed = self.feeds[self.idx]
+        BTN.info("SWITCH %s -> %s", "RIGHT" if delta > 0 else "LEFT", feed.label)
+        self.on_select(feed)
 
     def run(self) -> None:
         proc = subprocess.Popen(["cec-client", "-d", "8", "-t", "p"],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True, bufsize=1)
         LOG.info("CEC ready — LEFT/RIGHT on the projector remote switch feeds")
+        BTN.info("CEC reader started (LEFT/RIGHT switch feeds)")
         try:
             while not self.stop.is_set():
                 r, _, _ = select.select([proc.stdout], [], [], 0.5)
                 if not r:
                     if proc.poll() is not None:       # cec-client died
+                        BTN.info("cec-client exited (code %s)", proc.poll())
                         break
                     continue
                 line = proc.stdout.readline()
                 if not line:
                     break
                 low = line.lower()
+                # Log every key / user-control event the projector actually sends,
+                # so we can see what (if anything) the remote delivers over CEC.
+                if any(t in low for t in ("key pressed", "key released", ":44:", ":45:")):
+                    BTN.info("cec| %s", line.strip())
                 if "key pressed: left" in low or ":44:03" in low:
                     self._step(-1)
                 elif "key pressed: right" in low or ":44:04" in low:
@@ -466,6 +497,8 @@ def main() -> None:
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
+    _init_button_log()
+    BTN.info("=== atc_radio start (control=%s, feed=%s) ===", args.control, args.feed)
 
     resolver = Resolver()
     player = Player(resolver, audio_device=args.audio_device,
