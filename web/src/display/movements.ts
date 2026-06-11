@@ -12,6 +12,16 @@ const TAXI_KT = 5;
 
 export type MovementKind = "dep" | "arr";
 
+// Manufacturer words to drop from a model label so the board shows just the
+// type ("737-9", "A321-271", "G650") — multi-word makers must come first.
+const MAKER_PREFIX =
+  /^(mcdonnell douglas|de ?havilland|gulfstream aerospace|hawker beechcraft|boeing|airbus|embraer|bombardier|gulfstream|cessna|dassault|cirrus|pilatus|beechcraft|raytheon|canadair|saab|fokker|honda|hondajet|tupolev|sukhoi|antonov|piper|learjet|hawker)\s+/i;
+
+/** Strip the manufacturer prefix from a model label: "Boeing 737-9" -> "737-9". */
+export function shortType(t: string): string {
+  return t.replace(MAKER_PREFIX, "").trim();
+}
+
 /** A recorded SFO movement, kept on the board until it ages past the window. */
 export interface Movement {
   hex: string;

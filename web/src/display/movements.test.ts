@@ -1,6 +1,22 @@
 import { describe, it, expect } from "vitest";
 import type { Aircraft } from "@shared/aircraft";
-import { movementKind, activeMovements, type Movement } from "./movements.js";
+import { movementKind, activeMovements, shortType, type Movement } from "./movements.js";
+
+describe("shortType", () => {
+  it("strips single-word makers", () => {
+    expect(shortType("Boeing 737-9")).toBe("737-9");
+    expect(shortType("Airbus A321-271")).toBe("A321-271");
+    expect(shortType("Gulfstream G650")).toBe("G650");
+  });
+  it("strips multi-word makers", () => {
+    expect(shortType("McDonnell Douglas MD-88")).toBe("MD-88");
+    expect(shortType("De Havilland DHC-8-402")).toBe("DHC-8-402");
+  });
+  it("leaves a bare type code untouched", () => {
+    expect(shortType("E75L")).toBe("E75L");
+    expect(shortType("")).toBe("");
+  });
+});
 
 const base: Aircraft = { hex: "abc" };
 

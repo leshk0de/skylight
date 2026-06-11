@@ -28,7 +28,7 @@ import { classifyGlyph, drawAircraftGlyph, GLYPH_SCALE } from "./aircraftGlyph.j
 import { computeSky, type Sky, type Tle } from "./celestial.js";
 import { ASTERISMS } from "./stars.js";
 import { flightPhase, tripEstimate } from "./flightInfo.js";
-import { movementKind, activeMovements, type Movement } from "./movements.js";
+import { movementKind, activeMovements, shortType, type Movement } from "./movements.js";
 
 /** How far in the past we render, ms. Just over the ~1 Hz fix interval. */
 const RENDER_DELAY_MS = 1150;
@@ -220,7 +220,7 @@ export class Renderer {
   private recordMovement(ac: Aircraft, kind: "dep" | "arr", now: number): void {
     const key = `${ac.hex}:${kind}`;
     const place = (kind === "dep" ? ac.destination : ac.origin) ?? "—"; // airport code (LAX)
-    const type = ac.typeName ?? ac.typeCode ?? "";
+    const type = shortType(ac.typeName ?? ac.typeCode ?? "");
     const ex = this.movements.get(key);
     if (ex) {
       ex.liveSeen = now;
