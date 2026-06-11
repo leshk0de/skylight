@@ -3,8 +3,10 @@
 #   1. rsync the repo to the RECEIVER Pi (server), then build + restart skylight-server
 #   2. reload the kiosk on the DISPLAY Pi via Ctrl+R (fast — no reboot)
 #
-# Usage:   ./scripts/deploy.sh            # full deploy (rsync + build + restart + reload)
+# Usage:   ./scripts/deploy.sh            # full app deploy (rsync + build + restart + reload)
 #          ./scripts/deploy.sh --reload   # just reload the display kiosk (no rebuild)
+#          ./scripts/deploy.sh --atc      # sync the ATC-radio subsystem to the DISPLAY Pi
+#                                         #   (atc_radio.py + service + health) and restart it
 #
 # Override hosts/paths via env:
 #   PI4=flycatcher  DISP=flycatcher-display  APPDIR=/home/alex/skylight
@@ -29,9 +31,39 @@ reload_kiosk() {
   ' || true
 }
 
+# Sync the ATC-radio subsystem (lives on the DISPLAY Pi, not the app server). The
+# audio fix lives here: mpv -> ALSA HDMI (plughw:CARD=vc4hdmi) + comma-separated
+# --stream-lavf-o; show_osd posts the active feed to the server for the on-screen tag.
+deploy_atc() {
+  local ATCDIR="$REPO/pi/display-pi"
+  echo "==> sync ATC-radio subsystem -> $DISP"
+  $SSH "$DISP" 'mkdir -p ~/atc ~/.config/systemd/user'
+  rsync -az -e "$SSH" "$ATCDIR/atc_radio.py"      "$DISP:/home/alex/atc/atc_radio.py"
+  rsync -az -e "$SSH" "$ATCDIR/atc-radio.service" "$DISP:/home/alex/.config/systemd/user/atc-radio.service"
+  [ -f "$ATCDIR/skylight-health.sh" ] && \
+    rsync -az -e "$SSH" "$ATCDIR/skylight-health.sh" "$DISP:/home/alex/skylight-health.sh"
+  echo "==> reload + restart atc-radio on $DISP"
+  # shellcheck disable=SC2029
+  $SSH "$DISP" '
+    export XDG_RUNTIME_DIR=/run/user/$(id -u)
+    chmod +x ~/skylight-health.sh 2>/dev/null || true
+    systemctl --user daemon-reload
+    systemctl --user restart atc-radio.service
+    sleep 12   # feed discovery + stream buffering before the HDMI PCM opens
+    st=$(cat /proc/asound/card0/pcm0p/sub0/status 2>/dev/null | head -1)
+    echo "    atc-radio: $(systemctl --user is-active atc-radio.service)  ·  HDMI PCM: ${st:-unknown}"
+  '
+}
+
 if [ "${1:-}" = "--reload" ]; then
   reload_kiosk
   echo "==> done (reload only)."
+  exit 0
+fi
+
+if [ "${1:-}" = "--atc" ]; then
+  deploy_atc
+  echo "==> done (atc only).  switch feeds with the projector remote (CEC LEFT/RIGHT)."
   exit 0
 fi
 

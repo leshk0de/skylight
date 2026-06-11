@@ -1,0 +1,19 @@
+[Unit]
+Description=KSFO ATC audio to HDMI (projector-remote control)
+After=network-online.target pipewire.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
+# Route mpv straight to the HDMI ALSA device (plughw handles resampling). This
+# bypasses PipeWire, whose HDMI sink fails to appear when the projector's EDID
+# handshakes late at boot (no ELD -> no sink). plughw:CARD=vc4hdmi is stable
+# across card renumbering.
+ExecStart=/usr/bin/python3 /home/alex/atc/atc_radio.py --control cec --feed tower --audio-device alsa/plughw:CARD=vc4hdmi,DEV=0
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
