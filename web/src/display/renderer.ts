@@ -38,6 +38,8 @@ const GROUND_MOVING_KT = 5;
 const GROUND_GLYPH_SCALE = 0.5;
 const GROUND_ALPHA = 0.5;
 const GROUND_COLOR: [number, number, number] = [128, 142, 168];
+/** A grounded plane taxiing out from home (about to take off): full size, warm, ringed. */
+const DEPARTING_COLOR: [number, number, number] = [255, 184, 120];
 
 interface Sample {
   t: number; // performance.now() at arrival
@@ -101,6 +103,8 @@ interface Visible {
   emergency: boolean;
   /** On the ground + recently moving (rendered small/dim, no trail). */
   ground: boolean;
+  /** Taxiing out from home airport — about to take off (full size, warm, ringed). */
+  departing: boolean;
 }
 
 export class Renderer {
@@ -118,6 +122,8 @@ export class Renderer {
   private nextFrameDue = 0;
   /** Current frame time in seconds, for animating props/rotors. */
   private frameT = 0;
+  /** Per-row animated {y, alpha} for the movements board, so it slides instead of snapping. */
+  private boardAnim = new Map<string, { y: number; a: number }>();
 
   // Sky layer state.
   private tles: Tle[] = [];
@@ -343,11 +349,17 @@ export class Renderer {
       // Parked-plane filter: a grounded aircraft shows only if it has moved recently.
       if (onGround && now - tr.lastMovingT > cfg.groundActiveSec * 1000) continue;
 
-      const color = onGround
-        ? GROUND_COLOR
-        : cfg.altitudeColor
-          ? altRamp(alt)
-          : hexToRgb(cfg.palette.glyph);
+      // Taxiing out from home = about to take off: render it staged on the field,
+      // not as anonymous gray ground traffic.
+      const departing = onGround && movementKind(tr.ac, rangeMi) === "dep";
+
+      const color = departing
+        ? DEPARTING_COLOR
+        : onGround
+          ? GROUND_COLOR
+          : cfg.altitudeColor
+            ? altRamp(alt)
+            : hexToRgb(cfg.palette.glyph);
 
       visible.push({
         tr,
@@ -355,10 +367,11 @@ export class Renderer {
         p,
         heading,
         rangeMi,
-        alpha: onGround ? alpha * GROUND_ALPHA : alpha,
+        alpha: departing ? alpha : onGround ? alpha * GROUND_ALPHA : alpha,
         color,
         emergency,
         ground: onGround,
+        departing,
       });
     }
 
@@ -376,7 +389,7 @@ export class Renderer {
 
     if (cfg.theme === "focus" && !cfg.showMovementsBoard && byNear.length)
       this.drawDetailPanel(cfg, byNear[0]);
-    this.drawMovementsBoard(cfg);
+    this.drawMovementsBoard(cfg, frameDt);
   }
 
   /**
@@ -783,10 +796,24 @@ export class Renderer {
     const ctx = this.ctx;
     const color = v.emergency ? hexToRgb(cfg.palette.warn) : v.color;
     const kind = classifyGlyph(v.tr.ac);
-    const s = cfg.glyphSizePx * GLYPH_SCALE[kind] * (v.ground ? GROUND_GLYPH_SCALE : 1);
+    // Departing taxi planes draw full-size (not shrunk like idle ground traffic).
+    const s =
+      cfg.glyphSizePx * GLYPH_SCALE[kind] * (v.ground && !v.departing ? GROUND_GLYPH_SCALE : 1);
 
     ctx.save();
     ctx.translate(v.p.x, v.p.y);
+
+    // Pulsing ring marks an about-to-take-off plane staged on the field (drawn
+    // before rotation so the ring stays circular).
+    if (v.departing) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.frameT * 2.2);
+      ctx.strokeStyle = rgba(color, (0.25 + 0.35 * pulse) * v.alpha);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * (1.9 + 0.4 * pulse), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.rotate(v.heading + Math.PI / 2);
 
     // Soft halo — restrained so the silhouette reads as an aircraft.
@@ -1054,15 +1081,42 @@ export class Renderer {
 
   /** Departures (bottom-left) + arrivals (bottom-right) of airborne DEP/ARR traffic (all tracks). */
   /** Live SFO arrivals/departures board on the right, time-sorted, sliding as entries expire. */
-  private drawMovementsBoard(cfg: Config): void {
-    if (!cfg.showMovementsBoard) return;
+  private drawMovementsBoard(cfg: Config, frameDt: number): void {
+    if (!cfg.showMovementsBoard) {
+      if (this.boardAnim.size) this.boardAnim.clear();
+      return;
+    }
     const now = performance.now();
     const rows = activeMovements(this.movements.values(), now, cfg.boardWindowSec * 1000).slice(0, 12);
-    if (!rows.length) return;
     const ctx = this.ctx;
     const x = Math.round(this.w * 0.64);
     const top = Math.round(this.h * 0.14);
     const rowH = 34;
+
+    // Advance each row toward its target slot; rows entering/leaving fade as they
+    // slide, so the list glides instead of snapping on every refresh.
+    const k = 1 - Math.exp(-frameDt / 0.18); // ~time-constant smoothing, fps-independent
+    const live = new Set<string>();
+    rows.forEach((m, i) => {
+      const key = `${m.hex}:${m.kind}`;
+      live.add(key);
+      const targetY = top + (i + 1) * rowH;
+      const cur = this.boardAnim.get(key);
+      if (!cur) {
+        this.boardAnim.set(key, { y: targetY + rowH * 0.6, a: 0 }); // slide up + fade in
+      } else {
+        cur.y += (targetY - cur.y) * k;
+        cur.a += (1 - cur.a) * k;
+      }
+    });
+    // Fade-and-drop rows that left the board.
+    for (const [key, st] of this.boardAnim) {
+      if (live.has(key)) continue;
+      st.a += (0 - st.a) * k;
+      if (st.a < 0.02) this.boardAnim.delete(key);
+    }
+    if (!rows.length && !this.boardAnim.size) return;
+
     this.withLabelRotation(cfg, x, top, () => {
       ctx.save();
       ctx.textAlign = "left";
@@ -1072,21 +1126,21 @@ export class Renderer {
       ctx.font = `500 16px ${cfg.fonts.label}`;
       ctx.fillStyle = rgba(hexToRgb(cfg.palette.text), 0.55);
       ctx.fillText("SFO MOVEMENTS", x, top);
-      let y = top;
       for (const m of rows) {
-        y += rowH;
+        const anim = this.boardAnim.get(`${m.hex}:${m.kind}`);
+        if (!anim) continue;
         const mins = Math.floor((now - m.t) / 60000);
         const ago = mins <= 0 ? "now" : `−${mins}m`;
         const icon = m.kind === "arr" ? "▼" : m.pending ? "△" : "▲"; // △ taxiing out · ▲ airborne · ▼ landing
         const arrow = m.kind === "dep" ? "→" : "←";
-        const live = now - m.liveSeen < 8000; // still tracked
+        const fresh = now - m.liveSeen < 8000; // still tracked
         const age = (now - m.t) / (cfg.boardWindowSec * 1000);
         const base: [number, number, number] = m.kind === "dep" ? [255, 184, 120] : [130, 200, 255];
-        const a = (live ? 1 : 0.85) * (1 - 0.55 * age);
+        const a = anim.a * (fresh ? 1 : 0.85) * (1 - 0.55 * age);
         const tail = m.type ? ` · ${m.type}` : "";
         ctx.font = `400 22px ${cfg.fonts.label}`;
         ctx.fillStyle = rgba(base, a);
-        ctx.fillText(`${icon} ${m.id}  ${arrow} ${m.place}${tail}   ${ago}`, x, y);
+        ctx.fillText(`${icon} ${m.id}  ${arrow} ${m.place}${tail}   ${ago}`, x, anim.y);
       }
       ctx.restore();
     });
