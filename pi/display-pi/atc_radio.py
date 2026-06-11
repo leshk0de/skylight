@@ -80,19 +80,27 @@ BY_NAME = {f.key: f for f in FEEDS}
 SKYLIGHT_URL = os.environ.get("SKYLIGHT_SERVER", "http://flycatcher:3000")
 
 
+def _post_atc_feed(label: str) -> None:
+    try:
+        requests.post(f"{SKYLIGHT_URL}/api/config", json={"atcFeed": label}, timeout=2)
+    except Exception:
+        pass
+
+
 def show_osd(feed: Feed) -> None:
     """Toast the active feed on screen (mako) AND push it to the Skylight server
-    so the projector shows the active feed bottom-left."""
+    so the projector shows the active feed bottom-left.
+
+    The server POST is fired on a daemon thread: it can take a couple of seconds,
+    and show_osd runs inside the CEC reader thread — a synchronous POST would stall
+    feed-switching and make the projector remote feel dead."""
     try:
         subprocess.run(["notify-send", "-t", "4000", "-u", "low", "-a", "ATC",
                         "ATC", feed.label],
                        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except FileNotFoundError:
         pass
-    try:
-        requests.post(f"{SKYLIGHT_URL}/api/config", json={"atcFeed": feed.label}, timeout=2)
-    except Exception:
-        pass
+    threading.Thread(target=_post_atc_feed, args=(feed.label,), daemon=True).start()
 
 
 class Resolver:
